@@ -30,6 +30,12 @@ ul{list-style:none;padding:0 10px}
 li{display:flex;gap:6px;border-bottom:1px solid #eaded3}
 li button,input{font:500 1.25rem 'Caveat',cursive}
 .texto{flex:1;text-align:left;padding:3px 0;overflow-wrap:anywhere}
+.texto{font:500 1.25rem 'Caveat',cursive}
+li{align-items:center}
+li input[type=checkbox]{width:18px;height:18px;flex:none;padding:0;accent-color:var(--caramelo)}
+.mover{position:relative;padding:4px 6px}
+.mover select{position:absolute;inset:0;width:100%;opacity:0;font-size:16px;cursor:pointer}
+.mover:focus-within{outline:2px solid var(--caramelo)}
 .feito .texto{text-decoration:line-through;opacity:.55}
 input{width:100%;border:0;border-bottom:1px dashed var(--caramelo);background:transparent;padding:6px 10px}
 .entrar{max-width:360px;display:grid;gap:14px;margin-top:60px}
@@ -92,12 +98,29 @@ function el(tag, props = {}, ...filhos) {
 function card(titulo, data, dia, tipo) {
   const lista = el('ul');
   itens.filter(i => i.day === dia && i.kind === tipo).forEach(i => {
-    lista.append(el('li', {className: i.done ? 'feito' : ''},
-      el('button', {className: 'texto', textContent: i.text, title: 'Marcar ou desmarcar',
-        onclick: () => salvar(db.from('planner_items').update({done: !i.done}).eq('id', i.id))}),
-      el('button', {textContent: '×', ariaLabel: 'Apagar ' + i.text,
-        onclick: () => salvar(db.from('planner_items').delete().eq('id', i.id))})
-    ));
+    const check = el('input', {type: 'checkbox', checked: i.done, ariaLabel: 'Feito: ' + i.text});
+    check.onchange = async () => {
+      if (!await salvar(db.from('planner_items').update({done: check.checked}).eq('id', i.id))) desenhar();
+    };
+    const li = el('li', {className: i.done ? 'feito' : ''},
+      check, el('span', {className: 'texto', textContent: i.text}));
+    if (tipo === 'task') {
+      const mover = el('select', {ariaLabel: 'Mudar o dia de ' + i.text},
+        el('option', {value: '', textContent: 'mover para…'}));
+      // esta semana e a próxima
+      for (let n = 0; n < 14; n++) {
+        const d = soma(inicio, n);
+        if (iso(d) !== dia) mover.append(el('option', {value: iso(d),
+          textContent: `${n > 6 ? 'próx. ' : ''}${DIAS[n % 7]} ${curta(d)}`}));
+      }
+      mover.onchange = () => moverPara(i.id, mover.value);
+      li.append(el('span', {className: 'mover', title: 'Mudar de dia'}, '⇄', mover));
+      li.draggable = true;
+      li.ondragstart = e => e.dataTransfer.setData('text/plain', i.id);
+    }
+    li.append(el('button', {textContent: '×', ariaLabel: 'Apagar ' + i.text,
+      onclick: () => salvar(db.from('planner_items').delete().eq('id', i.id))}));
+    lista.append(li);
   });
   const campo = el('input', {placeholder: '+ adicionar', maxLength: 200, ariaLabel: 'Adicionar em ' + titulo});
   campo.dataset.chave = tipo + dia;
@@ -108,14 +131,27 @@ function card(titulo, data, dia, tipo) {
     const ok = await salvar(db.from('planner_items').insert({day: dia, kind: tipo, text}), campo.dataset.chave);
     if (!ok) campo.disabled = false;
   };
-  return el('section', {className: 'card' + (tipo === 'task' && dia === iso(new Date()) ? ' hoje' : '')},
+  const secao = el('section', {className: 'card' + (tipo === 'task' && dia === iso(new Date()) ? ' hoje' : '')},
     el('h2', {}, el('span', {textContent: titulo}), el('span', {textContent: data})), lista, campo);
+  if (tipo === 'task') {
+    secao.ondragover = e => e.preventDefault();
+    secao.ondrop = e => {
+      e.preventDefault();
+      const item = itens.find(i => i.id === e.dataTransfer.getData('text/plain'));
+      if (item && item.day !== dia) moverPara(item.id, dia);
+    };
+  }
+  return secao;
+}
+
+function moverPara(id, day) {
+  return salvar(db.from('planner_items').update({day}).eq('id', id));
 }
 
 function desenhar(foco) {
   // preserva o que estava sendo digitado em outros campos
   const rascunhos = {};
-  document.querySelectorAll('#grade input').forEach(c => rascunhos[c.dataset.chave] = c.value);
+  document.querySelectorAll('#grade input[data-chave]').forEach(c => rascunhos[c.dataset.chave] = c.value);
   if (foco) delete rascunhos[foco];
   const chave = iso(inicio);
   $('periodo').textContent = `${curta(inicio)} a ${curta(soma(inicio, 6))}/${soma(inicio, 6).getFullYear()}`;
@@ -124,7 +160,7 @@ function desenhar(foco) {
     card('prioridades', '', chave, 'priority'),
     card('notas', '', chave, 'note')
   );
-  document.querySelectorAll('#grade input').forEach(c => {
+  document.querySelectorAll('#grade input[data-chave]').forEach(c => {
     c.value = rascunhos[c.dataset.chave] || '';
     if (c.dataset.chave === foco) c.focus();
   });

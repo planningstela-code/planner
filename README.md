@@ -15,7 +15,8 @@ Planner semanal (segunda a domingo) em uma página, com Supabase e GitHub Pages.
 
 ## Uso
 - Digite e aperte **Enter** para adicionar.
-- Clique no texto para riscar ou desriscar; **×** apaga.
+- Marque a caixinha quando fizer; **×** apaga.
+- Para mudar uma tarefa de dia, toque em **⇄** ou, no computador, arraste até o outro dia.
 
 A publishable key pode ficar no código. Quem protege os dados é o RLS do `supabase.sql`.
 Nunca coloque a secret key (`sb_secret_...`) no repositório.
