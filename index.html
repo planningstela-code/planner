@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>planner</title>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500&family=Josefin+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--creme:#fdeee2;--papel:#fffaf5;--rosa:#f1c7c1;--azul:#9aafd0;--oliva:#b9ab45;--caramelo:#b96c20;--cafe:#5f4536}
+*{box-sizing:border-box;margin:0}
+[hidden]{display:none!important}
+body{font-family:'Josefin Sans',sans-serif;color:var(--cafe);background:var(--creme) repeating-linear-gradient(90deg,#f1c7c144 0 24px,transparent 24px 48px);min-height:100vh}
+body::after{content:"";position:fixed;inset:0;z-index:-1;background:repeating-linear-gradient(#f1c7c144 0 24px,transparent 24px 48px)}
+.faixa{background:var(--azul);color:#2f2119;text-align:center;padding:8px;letter-spacing:.2em;font-size:.75rem}
+main{max-width:1120px;margin:20px auto;padding:24px;background:var(--papel);border-radius:18px}
+header{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:end;margin-bottom:20px}
+h1{font-size:2.6rem;letter-spacing:.18em;font-weight:600;line-height:1}
+nav{display:flex;gap:8px;flex-wrap:wrap}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+.btn{background:var(--rosa);border-radius:99px;padding:8px 18px}
+:focus-visible{outline:2px solid var(--caramelo);outline-offset:2px}
+.grade{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.card{border:1.5px solid var(--rosa);border-radius:12px;overflow:hidden;min-height:260px}
+h2{display:flex;justify-content:space-between;padding:10px 12px;font-size:1rem;letter-spacing:.12em;font-weight:600;background:var(--rosa)}
+.card:nth-child(3n+2) h2{background:var(--azul)}
+.card:nth-child(3n) h2{background:#ded59a}
+.card.hoje{border:3px solid var(--caramelo)}
+ul{list-style:none;padding:0 10px}
+li{display:flex;gap:6px;border-bottom:1px solid #eaded3}
+li button,input{font:500 1.25rem 'Caveat',cursive}
+.texto{flex:1;text-align:left;padding:3px 0;overflow-wrap:anywhere}
+.feito .texto{text-decoration:line-through;opacity:.55}
+input{width:100%;border:0;border-bottom:1px dashed var(--caramelo);background:transparent;padding:6px 10px}
+.entrar{max-width:360px;display:grid;gap:14px;margin-top:60px}
+.entrar input{font:1rem 'Josefin Sans';padding:10px}
+#aviso{color:#9c2f1f;min-height:1.2em;margin-bottom:8px}
+@media(max-width:900px){.grade{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:560px){.grade{grid-template-columns:1fr}main{margin:0;border-radius:0;padding:16px}.card{min-height:0;padding-bottom:6px}}
+</style>
+</head>
+<body>
+<div class="faixa">uma semana de cada vez</div>
+
+<main id="login" class="entrar" hidden>
+  <h1>planner</h1>
+  <input id="email" type="email" placeholder="e-mail" aria-label="e-mail" autocomplete="username">
+  <input id="senha" type="password" placeholder="senha" aria-label="senha" autocomplete="current-password">
+  <button class="btn" id="entrar">Entrar</button>
+  <p id="erroLogin" role="alert"></p>
+</main>
+
+<main id="app" hidden>
+  <header>
+    <div><h1>planner</h1><p id="periodo"></p></div>
+    <nav>
+      <button class="btn" data-semana="-1">Anterior</button>
+      <button class="btn" data-semana="0">Hoje</button>
+      <button class="btn" data-semana="1">Próxima</button>
+      <button id="sair">Sair</button>
+    </nav>
+  </header>
+  <p id="aviso" role="alert"></p>
+  <div class="grade" id="grade"></div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const db = supabase.createClient(
+  'https://rtetrupzghlicdkzeryg.supabase.co',
+  'sb_publishable_-UXA6_750sM0PeW1lmaoGQ_3WUwvT27'
+);
+const $ = id => document.getElementById(id);
+const DIAS = ['segunda','terça','quarta','quinta','sexta','sábado','domingo'];
+
+const soma = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const segunda = d => soma(d, -((d.getDay() + 6) % 7));
+// data local (toISOString usaria UTC e poderia trocar o dia)
+const iso = d => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-');
+const curta = d => d.toLocaleDateString('pt-BR', {day:'2-digit', month:'2-digit'});
+
+let inicio = segunda(new Date());
+let itens = [];
+let pedido = 0;
+
+function el(tag, props = {}, ...filhos) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...filhos);
+  return e;
+}
+
+function card(titulo, data, dia, tipo) {
+  const lista = el('ul');
+  itens.filter(i => i.day === dia && i.kind === tipo).forEach(i => {
+    lista.append(el('li', {className: i.done ? 'feito' : ''},
+      el('button', {className: 'texto', textContent: i.text, title: 'Marcar ou desmarcar',
+        onclick: () => salvar(db.from('planner_items').update({done: !i.done}).eq('id', i.id))}),
+      el('button', {textContent: '×', ariaLabel: 'Apagar ' + i.text,
+        onclick: () => salvar(db.from('planner_items').delete().eq('id', i.id))})
+    ));
+  });
+  const campo = el('input', {placeholder: '+ adicionar', maxLength: 200, ariaLabel: 'Adicionar em ' + titulo});
+  campo.dataset.chave = tipo + dia;
+  campo.onkeydown = async e => {
+    const text = campo.value.trim();
+    if (e.key !== 'Enter' || !text || campo.disabled) return;
+    campo.disabled = true;
+    const ok = await salvar(db.from('planner_items').insert({day: dia, kind: tipo, text}), campo.dataset.chave);
+    if (!ok) campo.disabled = false;
+  };
+  return el('section', {className: 'card' + (tipo === 'task' && dia === iso(new Date()) ? ' hoje' : '')},
+    el('h2', {}, el('span', {textContent: titulo}), el('span', {textContent: data})), lista, campo);
+}
+
+function desenhar(foco) {
+  // preserva o que estava sendo digitado em outros campos
+  const rascunhos = {};
+  document.querySelectorAll('#grade input').forEach(c => rascunhos[c.dataset.chave] = c.value);
+  if (foco) delete rascunhos[foco];
+  const chave = iso(inicio);
+  $('periodo').textContent = `${curta(inicio)} a ${curta(soma(inicio, 6))}/${soma(inicio, 6).getFullYear()}`;
+  $('grade').replaceChildren(
+    ...DIAS.map((nome, n) => card(nome, curta(soma(inicio, n)), iso(soma(inicio, n)), 'task')),
+    card('prioridades', '', chave, 'priority'),
+    card('notas', '', chave, 'note')
+  );
+  document.querySelectorAll('#grade input').forEach(c => {
+    c.value = rascunhos[c.dataset.chave] || '';
+    if (c.dataset.chave === foco) c.focus();
+  });
+}
+
+async function carregar(foco) {
+  const atual = ++pedido;
+  const {data, error} = await db.from('planner_items').select('*')
+    .gte('day', iso(inicio)).lte('day', iso(soma(inicio, 6))).order('created_at');
+  if (atual !== pedido) return;
+  $('aviso').textContent = error ? 'Não foi possível carregar: ' + error.message : '';
+  itens = data || [];
+  desenhar(foco);
+}
+
+async function salvar(consulta, foco) {
+  const {error} = await consulta;
+  if (error) { $('aviso').textContent = 'Não foi possível salvar: ' + error.message; return false; }
+  await carregar(foco);
+  return true;
+}
+
+document.querySelectorAll('[data-semana]').forEach(b => b.onclick = () => {
+  const n = Number(b.dataset.semana);
+  inicio = n ? soma(inicio, 7 * n) : segunda(new Date());
+  itens = [];
+  $('grade').replaceChildren();
+  carregar();
+});
+
+async function entrar() {
+  const {error} = await db.auth.signInWithPassword({email: $('email').value.trim(), password: $('senha').value});
+  $('erroLogin').textContent = error ? 'Não foi possível entrar. Confira e-mail e senha.' : '';
+}
+$('entrar').onclick = entrar;
+$('senha').onkeydown = e => { if (e.key === 'Enter') entrar(); };
+$('sair').onclick = () => db.auth.signOut();
+
+let usuario;
+db.auth.onAuthStateChange((_evento, sessao) => {
+  const id = sessao ? sessao.user.id : null;
+  if (id === usuario) return;
+  usuario = id;
+  $('login').hidden = !!id;
+  $('app').hidden = !id;
+  $('senha').value = '';
+  $('grade').replaceChildren();
+  itens = [];
+  if (id) setTimeout(carregar, 0);
+});
+</script>
+</body>
+</html>
